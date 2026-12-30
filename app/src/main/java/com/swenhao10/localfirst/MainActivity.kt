@@ -1,6 +1,5 @@
 package com.swenhao10.localfirst
 
-import android.speech.tts.TextToSpeech
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.ListItemDefaults
@@ -3457,18 +3456,12 @@ private fun WordsScreen(
     val studyDays = days.count { it.newCount + it.reviewCount > 0 }
     val streak = WordStudy.streak(days)
 
-    // 发音：用手机自带的英文朗读，离线可用
-    var tts by remember { mutableStateOf<TextToSpeech?>(null) }
-    DisposableEffect(Unit) {
-        var engine: TextToSpeech? = null
-        engine = TextToSpeech(context) { status ->
-            if (status == TextToSpeech.SUCCESS) { engine?.language = Locale.US; tts = engine }
-        }
-        onDispose { engine?.shutdown(); tts = null }
-    }
+    // 发音：优先美式真人音频（下载后缓存），拿不到立刻切手机自带的英文朗读
+    val latestOnMessage by rememberUpdatedState(onMessage)
+    val pronouncer = remember { WordPronouncer(context) { latestOnMessage("手机没有可用的英文朗读引擎") } }
+    DisposableEffect(pronouncer) { onDispose { pronouncer.release() } }
     fun speak(word: String) {
-        val t = tts
-        if (t == null) onMessage("手机没有可用的英文朗读引擎") else t.speak(word, TextToSpeech.QUEUE_FLUSH, null, word)
+        scope.launch { pronouncer.pronounce(word) }
     }
 
     fun saveProgress() {
@@ -3657,7 +3650,7 @@ private fun WordsScreen(
                             Text(w.headword, style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 if (!w.phonetic.isNullOrBlank()) {
-                                    Text("/${w.phonetic}/", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("/${PackStore.cleanPhonetic(w.phonetic)}/", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 IconButton(onClick = { speak(w.headword) }) {
                                     Icon(Icons.Default.VolumeUp, contentDescription = "发音", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.accentTint())

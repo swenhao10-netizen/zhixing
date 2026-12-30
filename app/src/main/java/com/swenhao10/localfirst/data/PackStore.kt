@@ -112,8 +112,8 @@ object PackStore {
         return list
     }
 
-    /** ECDICT 音标里用的是 ә（西里尔字母），换成国际音标的 ə。 */
-    fun cleanPhonetic(p: String): String = p.replace('ә', 'ə').trim()
+    /** ECDICT 音标里混了西里尔字母：ә 换成国际音标的 ə，є 换成 e。 */
+    fun cleanPhonetic(p: String): String = p.replace('ә', 'ə').replace('є', 'e').trim()
 
     /** senses_json: [{"pos":"vt.","meaning":"放弃, 抛弃"}] -> "vt. 放弃, 抛弃；..." */
     private fun sensesToText(json: String?): String {

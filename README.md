@@ -15,7 +15,8 @@
 - 背单词会自动在时间轴记一条
 
 **单词**
-- 内置大学英语四六级词汇 5805 个（ECDICT），一词一卡
+- 内置大学英语四六级词汇 5805 个（ECDICT），一词一卡，带音标和中文释义
+- 点发音优先播美式真人音频（联网下载后缓存），拿不到自动切系统英文朗读
 - 先想再看：点「认识 / 不认识」后才显示释义，可继续上次进度或从头开始
 - 「不认识」的词自动收进「不记得的单词」单独复习
 - 「我的卡片」：自己加的词，可删除
@@ -67,6 +68,7 @@ keystore/                debug 签名
 ## 致谢
 
 - 词库：[ECDICT](https://github.com/skywind3000/ECDICT)（MIT）
+- 发音音频：[Open Dictionary API](https://opendictionary.dev)（api.opendictionary.dev），音频来自 [Wiktionary](https://www.wiktionary.org)（CC BY-SA）
 - 液态玻璃：[AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass)（Apache 2.0）
 
 ## 许可证
