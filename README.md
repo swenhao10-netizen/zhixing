@@ -68,7 +68,7 @@ keystore/                debug 签名
 ## 致谢
 
 - 词库：[ECDICT](https://github.com/skywind3000/ECDICT)（MIT）
-- 发音音频：[Open Dictionary API](https://opendictionary.dev)（api.opendictionary.dev），音频来自 [Wiktionary](https://www.wiktionary.org)（CC BY-SA）
+- 发音音频：有道词典美式发音；备选 [Open Dictionary API](https://opendictionary.dev)（api.opendictionary.dev），音频来自 [Wiktionary](https://www.wiktionary.org)（CC BY-SA）
 - 液态玻璃：[AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass)（Apache 2.0）
 
 ## 许可证

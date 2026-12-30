@@ -1,6 +1,7 @@
 package com.swenhao10.localfirst
 
 import android.content.Context
+import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.net.Uri
 import android.speech.tts.TextToSpeech
@@ -14,9 +15,10 @@ import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * 单词发音（默认美式）：优先真人音频——查 Open Dictionary API 拿 phonetics[].audio，
- * 优先选美式（文件名带 En-us）的，下载后缓存到 app 缓存目录，下次直接播缓存；
- * 在线拿不到 / 没网 / 限流时立刻兜底系统 TextToSpeech（Locale.US），不重试、不干等。
+ * 单词发音（默认美式）：优先真人音频——先走有道词典美式发音直链（国内直连快），
+ * 拿不到再查 Open Dictionary API（国外接口，国内网络可能连不上，只作备选），
+ * 下载后缓存到 app 缓存目录，下次直接播缓存；
+ * 在线都拿不到 / 没网时立刻兜底系统 TextToSpeech（Locale.US），不重试、不干等。
  * 连点只播最后一次：新点击先停掉正在播的，旧的下载结果回来也会被丢弃，不叠音。
  * 网络只用于下载发音音频，不上传任何用户数据。
  */
@@ -28,6 +30,7 @@ class WordPronouncer(
     private var player: MediaPlayer? = null
     private var tts: TextToSpeech? = null
     private var ttsReady = false
+    private var ttsUsable = false
     private var pendingTtsWord: String? = null
     /** 每次点击 +1；下载回来时对不上号说明已被下一次点击取代，直接丢弃。 */
     private val generation = AtomicInteger(0)
@@ -36,7 +39,13 @@ class WordPronouncer(
         // TTS 先备好，兜底时不用等初始化
         tts = TextToSpeech(appContext) { status ->
             if (status == TextToSpeech.SUCCESS) {
-                tts?.language = Locale.US
+                // 没装英文语音时 setLanguage 会报缺数据/不支持，硬读只会静默没声，先验再用
+                var lang = tts?.setLanguage(Locale.US) ?: TextToSpeech.LANG_NOT_SUPPORTED
+                if (lang == TextToSpeech.LANG_MISSING_DATA || lang == TextToSpeech.LANG_NOT_SUPPORTED) {
+                    lang = tts?.setLanguage(Locale.ENGLISH) ?: TextToSpeech.LANG_NOT_SUPPORTED
+                }
+                ttsUsable = lang != TextToSpeech.LANG_MISSING_DATA &&
+                    lang != TextToSpeech.LANG_NOT_SUPPORTED
                 ttsReady = true
                 pendingTtsWord?.let { pending ->
                     pendingTtsWord = null
@@ -103,20 +112,26 @@ class WordPronouncer(
 
     // ---- 真人音频：在线获取 ----
 
-    /** 查 API 拿音频 URL 并下载到缓存；任何一步失败返回 null，走 TTS 兜底。 */
+    /** 下载发音到缓存：先有道美式直链，失败再查 Open Dictionary；都失败返回 null，走 TTS 兜底。 */
     private fun downloadAudio(word: String): File? {
-        if (isFreshMiss(word)) return null
         return try {
-            val fetched = fetchAudioUrl(word)
-            val audioUrl = fetched.url
-            if (audioUrl == null) {
-                if (fetched.definitiveMiss) runCatching { missMarker(word).writeText("") }
-                return null
+            // 有道直链：type=2 美式。国内直连，不用先查接口再下音频，两步变一步
+            val youdaoUrl = "https://dict.youdao.com/dictvoice?audio=" +
+                Uri.encode(word.lowercase(Locale.US)) + "&type=2"
+            var bytes = httpGet(youdaoUrl).second?.takeIf { looksLikeMp3(it) }
+            var ext = "mp3"
+            if (bytes == null && !isFreshMiss(word)) {
+                val fetched = fetchAudioUrl(word)
+                val audioUrl = fetched.url
+                if (audioUrl == null) {
+                    if (fetched.definitiveMiss) runCatching { missMarker(word).writeText("") }
+                    return null
+                }
+                ext = audioUrl.substringBefore('?').substringAfterLast('.', "mp3")
+                    .lowercase(Locale.US).takeIf { it in AUDIO_EXTS } ?: "mp3"
+                bytes = httpGet(audioUrl).second
             }
-            val ext = audioUrl.substringBefore('?').substringAfterLast('.', "mp3")
-                .lowercase(Locale.US).takeIf { it in AUDIO_EXTS } ?: "mp3"
-            val bytes = httpGet(audioUrl).second ?: return null
-            if (bytes.isEmpty()) return null
+            if (bytes == null || bytes.isEmpty()) return null
             val target = File(cacheDir(), "${cacheBaseName(word)}.$ext")
             // 临时文件名带纳秒，连点时两次下载不会写同一个文件
             val tmp = File(cacheDir(), "${cacheBaseName(word)}.${System.nanoTime()}.tmp")
@@ -131,6 +146,15 @@ class WordPronouncer(
         } catch (e: Exception) {
             null
         }
+    }
+
+    /** 有道查不到词时可能回非音频内容，只认 MP3 头（ID3 标签或帧同步），别把假文件缓存下来。 */
+    private fun looksLikeMp3(bytes: ByteArray): Boolean {
+        if (bytes.size < 500) return false
+        if (bytes[0] == 'I'.code.toByte() && bytes[1] == 'D'.code.toByte() &&
+            bytes[2] == '3'.code.toByte()
+        ) return true
+        return bytes[0] == 0xFF.toByte() && (bytes[1].toInt() and 0xE0) == 0xE0
     }
 
     private class FetchResult(val url: String?, val definitiveMiss: Boolean)
@@ -207,6 +231,12 @@ class WordPronouncer(
             tts?.stop()
             val mp = MediaPlayer()
             player = mp
+            mp.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
             mp.setDataSource(file.absolutePath)
             mp.setOnCompletionListener { stopPlayer() }
             mp.setOnErrorListener { _, _, _ ->
@@ -246,6 +276,10 @@ class WordPronouncer(
     }
 
     private fun speakNow(word: String) {
+        if (!ttsUsable) {
+            onTtsUnavailable()
+            return
+        }
         val result = tts?.speak(word, TextToSpeech.QUEUE_FLUSH, null, "word-$word")
         if (result == TextToSpeech.ERROR) onTtsUnavailable()
     }
